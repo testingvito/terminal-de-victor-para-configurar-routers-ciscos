@@ -124,4 +124,51 @@ Public Class Form1
         If PuertoSerie.IsOpen Then PuertoSerie.Close()
         CerrarConexionIP()
     End Sub
+
+    ' 7. INTERCEPTAR LO QUE ESCRIBES EN LA TERMINAL NEGRA Y ENVIARLO AL CISCO
+    Private Sub TextBox1_KeyPress(sender As Object, e As KeyPressEventArgs) Handles TextBox1.KeyPress
+        Try
+            ' Si no estamos conectados a nada, no procesamos las teclas
+            If Not PuertoSerie.IsOpen AndAlso Not conectadoPorIP Then Exit Sub
+
+            ' Detectamos si el operador presionó la tecla ENTER
+            If e.KeyChar = Microsoft.VisualBasic.ChrW(Keys.Return) Then
+
+                If conectadoPorIP Then
+                    ' MODO IP: Telnet exige de forma estricta enviar CR + LF (Carriage Return + Line Feed)
+                    Dim comandoBytes As Byte() = Encoding.ASCII.GetBytes(ControlChars.CrLf)
+                    flujoRed.Write(comandoBytes, 0, comandoBytes.Length)
+                    flujoRed.Flush()
+                Else
+                    ' MODO SERIE: Envía el salto de línea estándar por cable de consola
+                    PuertoSerie.Write(ControlChars.CrLf)
+                End If
+
+                e.Handled = True ' Evita que el TextBox duplique el salto de línea localmente
+
+            Else
+                ' SI ES CUALQUIER OTRA TECLA (Letras, números, comandos como 'enable')
+                Dim caracterComoString As String = e.KeyChar.ToString()
+
+                If conectadoPorIP Then
+                    ' Lo mandamos por red de inmediato
+                    Dim bytesTecla As Byte() = Encoding.ASCII.GetBytes(caracterComoString)
+                    flujoRed.Write(bytesTecla, 0, bytesTecla.Length)
+                    flujoRed.Flush()
+                Else
+                    ' Lo mandamos por el cable físico
+                    PuertoSerie.Write(caracterComoString)
+                End If
+
+                ' Opcional: Si el router no tiene activado el "echo" remoto (es decir, si escribes 
+                ' y no ves lo que tecleas), descomenta la línea de abajo:
+                ' TextBox1.AppendText(caracterComoString)
+
+                e.Handled = True ' Deja que el flujo del equipo Cisco controle lo que se pinta en pantalla
+            End If
+
+        Catch ex As Exception
+            TextBox1.AppendText(Environment.NewLine & "--- Error al enviar datos: " & ex.Message & " ---" & Environment.NewLine)
+        End Try
+    End Sub
 End Class
